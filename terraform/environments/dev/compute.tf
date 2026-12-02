@@ -41,4 +41,8 @@ resource "aws_instance" "monitoring_target" {
     Name = "${var.project_name}-${var.environment}-ec2"
     Role = "hybrid-node"
   }
+
+  lifecycle {
+    ignore_changes = [ami]
+  }
 }
