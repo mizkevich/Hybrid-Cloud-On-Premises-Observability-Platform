@@ -12,3 +12,7 @@ id_rsa*
 wg0.conf
 ansible/inventory/hosts.yml
 ansible/playbooks/setup-wireguard.yml
+
+# --- Session 15 Security Hygiene ---
+!*.tfvars.example
+*vault_pass*
