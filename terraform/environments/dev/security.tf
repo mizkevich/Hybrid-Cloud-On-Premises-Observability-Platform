@@ -3,6 +3,15 @@ resource "aws_security_group" "host_sg" {
   description = "Allow SSH from admin IP and WireGuard traffic; no public exporter ports"
   vpc_id      = aws_vpc.main.id
 
+  # Scoped ICMP Ping strictly from Admin IP for reachability checks
+  ingress {
+    description = "ICMP ping from Admin IP"
+    from_port   = 8
+    to_port     = 0
+    protocol    = "icmp"
+    cidr_blocks = [var.admin_ip_cidr]
+  }
+
   # SSH strictly from your Admin IP
   ingress {
     description = "SSH from Admin IP"
