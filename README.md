@@ -7,7 +7,7 @@ A production-grade, reproducible hybrid infrastructure and observability platfor
 ## Architecture Overview
 
 ### Hybrid Cloud Architecture & CI/CD Pipeline
-![Architecture Diagram](docs/screenshots/architecture-diagram1.png)
+![Architecture Diagram](docs/screenshots/architecture-diagram1.jpeg)
 
 | Component | Role | Private / Tunnel IP | Exposure |
 | :--- | :--- | :--- | :--- |
