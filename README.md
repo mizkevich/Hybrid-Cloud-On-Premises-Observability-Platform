@@ -1,76 +1,119 @@
-# 📊 Hybrid Cloud & On-Premises Observability Platform
+# Hybrid Cloud & On-Premises Observability Platform
 
+A production-grade, reproducible hybrid infrastructure and observability platform spanning **AWS (`eu-central-1`)**, a **Contabo VPS**, and an **on-premises workstation (`kuber-lab`)**. Managed end-to-end with **Terraform**, **Ansible**, **WireGuard**, **Prometheus**, **Grafana**, and **GitHub Actions (OIDC)**.
 
-## Live dashboards
-No login. Each link runs only the queries saved on that dashboard.
-- [Homelab status](https://mizkevich.backlabel.app/public-dashboards/9f80cc10aaf4402a89ad723eb0d71ad9) — VPS health, HTTPS probe, targets up
-- [Homelab](https://mizkevich.backlabel.app/public-dashboards/369781425ee04b22ac7e1c26d0baf45c) — Flint firewall, Synology NAS, AWS EC2
-- [VPS host](https://mizkevich.backlabel.app/public-dashboards/120705c8c257429d84fdb17761c9c39d) — CPU, memory, disk, and network on the monitoring VPS
-- [Monitoring platform](https://mizkevich.backlabel.app/public-dashboards/eaf7fbecc611447080cf76d6e1fbea57) — Prometheus, Alertmanager, and the exporters
+---
 
+## Architecture Overview
 
-This repository contains the Infrastructure as Code (IaC), deployment configurations, and architecture documentation for a centralized, multi-cloud monitoring stack. It bridges public cloud infrastructure (Contabo VPS and AWS) with an on-premises homelab environment (Synology NAS, Kubernetes, OpenWRT Firewall) using a secure WireGuard overlay network.
+| Component | Role | Private / Tunnel IP | Exposure |
+| :--- | :--- | :--- | :--- |
+| **Contabo VPS (`vmi3522540`)** | Central observability stack (Prometheus, Alertmanager, Grafana in Docker) | `10.10.0.1` | Grafana shared dashboards only (Prometheus isolated inside Docker network) |
+| **AWS EC2 (`hybrid-infra-dev-ec2`)** | Managed cloud target running `node_exporter` (port `9100`) | `10.10.0.50` | SSH (`22`) & ICMP from admin IP only; `9100` restricted to WireGuard (`10.10.0.0/24`) |
+| **Homelab (`kuber-lab`)** | Control node running Terraform CLI, Ansible, and Git | `192.168.50.121` (VLAN 50) | Outbound management only |
 
-The project demonstrates observability, hybrid networking, automated cloud provisioning, and configuration management.
+### Traffic Flow
 
-## 🏗️ Architecture Overview
+```text
+kuber-lab (Terraform + Ansible + Git)
+   ├──► AWS EC2 (SSH/ICMP strictly from admin IP)
+   └──► GitHub Actions (CI: fmt/validate, Gitleaks, OIDC terraform plan)
 
-The monitoring core is hosted externally on a Contabo VPS, ensuring the observability plane remains decoupled from the infrastructure it monitors. To secure telemetry data across the public internet, a WireGuard hub-and-spoke network (10.10.0.0/24)—with the Contabo VPS acting as the hub—connects the Contabo VPS directly to the local on-premises network and provisioned AWS cloud environments. 
+Contabo VPS (10.10.0.1) ◄══ WireGuard Tunnel (10.10.0.0/24) ══► AWS EC2 (10.10.0.50:9100)
+   ├── Prometheus (private Docker network) scrapes node_exporter
+   ├── Alertmanager evaluates HybridHostDown & HybridHostHighCPU
+   └── Grafana serves read-only shared dashboards (anonymous org access disabled)
+```
 
-Prometheus scrapes metrics exclusively across this private encrypted tunnel, completely hiding telemetry endpoints from the public internet.
+---
 
-### Topology
-* **Monitoring Core (Contabo VPS):** Prometheus, Alertmanager, Grafana, Caddy (Reverse Proxy).
-* **Cloud Compute (AWS):** EC2 instances (Ubuntu 24.04) provisioned via Terraform, running containerized web workloads and `node_exporter`.
-* **On-Premises Storage & Compute (Homelab):** Synology NAS and Kubernetes Cluster (monitored via `node_exporter` and `kube-state-metrics`).
-* **On-Premises Network Edge (Homelab):** OpenWRT Firewall and WiFi-connected devices (monitored via `snmp_exporter`).
+## Security & Least-Privilege Controls
 
-## 🛠️ Technology Stack
+- **Zero Public Monitoring Core:** Prometheus (`observability-prometheus-1`) is not bound to host or public ports; API validation is performed inside the isolated Docker network via `docker exec`.
+- **Scoped Firewalling:** AWS Security Group (`host_sg`) permits SSH (`22`) and ICMP echo only from the admin IP CIDR and restricts `node_exporter` (`9100`) exclusively to the WireGuard subnet (`10.10.0.0/24`).
+- **Keyless CI/CD (AWS OIDC):** GitHub Actions assumes a least-privilege IAM role using OIDC federation with immutable owner/repo ID matching in the trust policy—no static AWS access keys stored in GitHub.
+- **Secret Scanning:** Gitleaks runs in CI and across Git history to prevent credential or key leakage.
+- **Remote State Locking:** Terraform state is stored in S3 with `use_lockfile` locking and encryption enabled.
+- **AMI Drift Prevention:** EC2 uses `lifecycle { ignore_changes = [ami] }` to prevent unintended instance replacement on upstream image updates.
+- **Grafana Hardening:** Anonymous org access is disabled; external visibility is limited strictly to explicitly shared dashboards.
 
-* **Infrastructure as Code (IaC):** Terraform (AWS Provider, S3 Remote State Backend with `use_lockfile` state locking for Terraform 1.10+)
-* **Configuration Management:** Ansible (Generated Static Inventory, Jinja2 Templating, OS Hardening including SSH key-only login, UFW default-deny, unattended-upgrades, and fail2ban)
-* **Metrics Engine:** Prometheus
-* **Visualization:** Grafana
-* **Exporters:** `node_exporter` (Linux/Synology/AWS), `snmp_exporter` (OpenWRT), `kube-state-metrics` (K8s)
-* **Networking & Security:** WireGuard (Multi-Cloud Hub-and-Spoke VPN), Caddy (Automated TLS / Reverse Proxy)
-* **Containerization:** Docker Compose
+---
 
-## ✨ Key Features & Engineering Highlights
+## Repository Structure
 
-### 1. Automated IaC Lifecycle & Handoff
-AWS cloud infrastructure (VPC, Subnets, Security Groups, EC2) is provisioned via Terraform with strict input validation and least-privilege security groups. Terraform utilizes the `hashicorp/local` provider to generate an Ansible static inventory file containing live AWS public/private IP addresses, enabling a direct handoff from infrastructure provisioning to OS configuration.
+```text
+hybrid-infrastructure-platform/
+├── .github/workflows/          # Terraform fmt/validate, OIDC PR plan, Gitleaks scan
+├── ansible/
+│   ├── inventory/              # hosts.example.yml (hosts.yml generated by Terraform)
+│   └── playbooks/
+│       ├── configure-host.yml  # OS hardening, SSH/UFW, Docker installation
+│       ├── setup-wireguard.yml # WireGuard peer setup (10.10.0.50)
+│       └── deploy-workload.yml # node_exporter container on port 9100
+├── docs/
+│   └── security.md             # Threat model and access-control notes
+├── monitoring/
+│   └── alert-rules/
+│       └── hybrid-infra.yml    # Sanitized Prometheus alert rules
+└── terraform/
+    └── environments/dev/       # VPC, subnet, IGW, SG, EC2, outputs, backend
+```
 
-### 2. Secure Multi-Cloud Hybrid Networking (WireGuard)
-Rather than exposing internal device metrics or cloud node telemetry to the public internet, a WireGuard hub-and-spoke topology encrypts all traffic between the external Contabo VPS hub, the AWS EC2 workloads, and the internal homelab. Security groups and firewalls are strictly configured to allow Prometheus scrapes (Port 9100) only via internal `10.10.0.x` IP addresses. Prometheus (9090) and Alertmanager (9093) are intentionally not reachable through the Caddy reverse proxy; only Grafana is exposed publicly.
+---
 
-### 3. Multi-Protocol Telemetry Ingestion
-The stack integrates modern cloud-native metric scraping with legacy hardware polling:
-* **Agent-Based:** `node_exporter` runs natively on the Synology NAS, Kubernetes nodes, and AWS EC2 instances to provide deep CPU, memory, and I/O metrics.
-* **Agentless (SNMP):** An intermediate `snmp_exporter` container polls the OpenWRT edge firewall via UDP 161, converting legacy SNMP MIBs into PromQL-queryable time-series data.
+## Quickstart: Provision & Reproduce From Scratch
 
-### 4. Public "Recruiter Mode" Dashboards
-Selected dashboards are published as Grafana externally shared dashboards. They run only their saved queries, with no login and no access to Explore, data sources, or the rest of the instance. Anonymous org access is disabled. I originally used anonymous Viewer access and found it exposed every data source query, not just the dashboards, so I migrated to shared dashboards and upgraded to Grafana 13.
+### 1. Deploy AWS Infrastructure (Terraform)
 
-### 5. Proactive Alerting
-Alertmanager is configured with customized PromQL rules to detect and notify on critical infrastructure events, such as:
-* Synology NAS volume capacity exceeding 85%.
-* Kubernetes Pods entering CrashLoopBackOff.
-* High CPU/Memory saturation on the OpenWRT edge firewall or AWS EC2 instances.
+```bash
+cd terraform/environments/dev
+terraform init
+terraform fmt -check
+terraform validate
+terraform apply
+```
 
-### 6. Strict Secrets Management
-No `.tfstate`, `.tfvars`, WireGuard private keys, or `.env` files are committed to the repository or exist in its history. Sensitive credentials and keys are encrypted and stored using Ansible Vault.
+`terraform apply` provisions the VPC, subnet, security group, and EC2 instance, and automatically generates `ansible/inventory/hosts.yml` with the instance's public IP.
 
-## 🚀 Deployment
+### 2. Configure Host, WireGuard & Exporter (Ansible)
 
-The environment is built for reproducibility using Terraform and Ansible to ensure rapid disaster recovery.
+```bash
+cd ../../../ansible
+ansible-playbook -i inventory/hosts.yml playbooks/configure-host.yml
+ansible-playbook -i inventory/hosts.yml playbooks/setup-wireguard.yml
+ansible-playbook -i inventory/hosts.yml playbooks/deploy-workload.yml
+```
 
-1. **Provision Cloud Infrastructure (Terraform):**
-   Execute `terraform apply` in the `terraform/environments/dev` directory to build the AWS VPC, security groups, and EC2 compute instances. This automatically populates the Ansible inventory.
-2. **Apply Baseline OS & Network Configuration (Ansible):**
-   Run `ansible-playbook configure-host.yml` to harden the Ubuntu OS, install dependencies, and configure the Docker daemon on the cloud nodes.
-3. **Establish the Hybrid Network (WireGuard):**
-   Run `ansible-playbook setup-wireguard.yml` to inject templated WireGuard configurations and connect the AWS nodes securely to the Contabo observability plane.
-4. **Deploy Workloads & Exporters:**
-   Run `ansible-playbook deploy-workload.yml` to distribute containerized applications and `node_exporter` across the endpoints.
-5. **Launch Monitoring Core:**
-   Execute `docker-compose up -d` on the Contabo VPS to spin up Prometheus, Grafana, and Caddy with provisioning files pre-loaded.
+### 3. Verify Observability & Alerts (Contabo VPS)
+
+```bash
+docker exec observability-prometheus-1 wget -qO- 'http://localhost:9090/api/v1/query?query=up%7Bjob%3D%22aws-ec2-nodes%22%7D'
+docker exec observability-prometheus-1 wget -qO- 'http://localhost:9090/api/v1/alerts'
+```
+
+**Expected result:** `up{job="aws-ec2-nodes"}` returns `"1"` and `"alerts":[]`.
+
+### 4. Clean Teardown
+
+```bash
+# Run from the repository root
+cd terraform/environments/dev
+terraform destroy
+```
+
+---
+
+## Prometheus Alert Rules
+
+Sanitized alert definitions are tracked in `monitoring/alert-rules/hybrid-infra.yml`:
+
+- **`HybridHostDown`** (`critical`, `for: 1m`) — Fires if `up{job="aws-ec2-nodes"} == 0` over the WireGuard tunnel.
+- **`HybridHostHighCPU`** (`warning`, `for: 5m`) — Fires if non-idle CPU usage exceeds 85% over a 5-minute window.
+
+---
+
+## Verification Highlights
+
+- **Change Management (PR Workflow):** Scoped ICMP health-check rule added via feature branch → GitHub Actions OIDC plan comment (`0 to add, 1 to change, 0 to destroy`) → Gitleaks pass → merge & apply → verified `0%` packet loss.
+- **Controlled Failure & Recovery:** Stopped `node_exporter` on AWS EC2 while keeping SSH/WireGuard active; verified `up` dropped to `0`, `HybridHostDown` transitioned to `pending`, and after restart `up` returned to `1` with `"alerts":[]`.
+- **Full Reproducibility Test:** Executed `terraform destroy` → `terraform apply` → all three Ansible playbooks (`failed=0`) → confirmed automatic Prometheus reconnection (`up=1`, zero active alerts).
