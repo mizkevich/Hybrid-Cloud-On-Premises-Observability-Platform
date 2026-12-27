@@ -41,3 +41,12 @@ flowchart LR
     PROM -->|"Scrape :9100 over WG"| EC2
     PROM --> AM
     GRAF --> PROM
+
+    Key Design Boundaries
+Control Plane (kuber-lab): Runs Terraform and Ansible locally. Generates ansible/inventory/hosts.yml dynamically from Terraform outputs (ignored by Git).
+
+Monitoring Isolation: Prometheus runs strictly inside the private Docker observability network with no host port published to the internet. Only explicitly shared Grafana dashboards are reachable externally (anonymous org access disabled).
+
+CI/CD Least Privilege: GitHub Actions uses AWS OIDC federation to run terraform plan on Pull Requests—no long-lived AWS access keys are stored in GitHub.
+
+Encryption in Transit: Telemetry (node_exporter on port 9100) never traverses the public internet unencrypted; it is scraped exclusively over the 10.10.0.0/24 WireGuard tunnel.
