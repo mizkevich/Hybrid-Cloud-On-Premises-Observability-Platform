@@ -6,11 +6,18 @@ A production-grade, reproducible hybrid infrastructure and observability platfor
 
 ## Architecture Overview
 
+### Hybrid Cloud Architecture & CI/CD Pipeline
+![Architecture Diagram](docs/screenshots/architecture-diagram.png)
+
 | Component | Role | Private / Tunnel IP | Exposure |
 | :--- | :--- | :--- | :--- |
 | **Contabo VPS (`vmi3522540`)** | Central observability stack (Prometheus, Alertmanager, Grafana in Docker) | `10.10.0.1` | Grafana shared dashboards only (Prometheus isolated inside Docker network) |
 | **AWS EC2 (`hybrid-infra-dev-ec2`)** | Managed cloud target running `node_exporter` (port `9100`) | `10.10.0.50` | SSH (`22`) & ICMP from admin IP only; `9100` restricted to WireGuard (`10.10.0.0/24`) |
 | **Homelab (`kuber-lab`)** | Control node running Terraform CLI, Ansible, and Git | `192.168.50.121` (VLAN 50) | Outbound management only |
+
+### Live Grafana Dashboard (AWS EC2 over WireGuard)
+Shows `hybrid-infra-dev-ec2` reporting `UP` with live CPU and memory panels alongside homelab telemetry.
+![Grafana Dashboard](docs/screenshots/Screenshot%202026-12-27%20162453.png)
 
 ### Traffic Flow
 
@@ -36,6 +43,10 @@ Contabo VPS (10.10.0.1) ◄══ WireGuard Tunnel (10.10.0.0/24) ══► AWS 
 - **Remote State Locking:** Terraform state is stored in S3 with `use_lockfile` locking and encryption enabled.
 - **AMI Drift Prevention:** EC2 uses `lifecycle { ignore_changes = [ami] }` to prevent unintended instance replacement on upstream image updates.
 - **Grafana Hardening:** Anonymous org access is disabled; external visibility is limited strictly to explicitly shared dashboards.
+
+### Automated GitHub Actions CI/CD (PR #2)
+All three checks passing on a scoped security-group PR: **Secret Scan (Gitleaks)**, **Terraform Plan (OIDC)**, and **Terraform CI (Format & Validate)**.
+![GitHub Actions Checks](docs/screenshots/Screenshot%202026-12-27%20162803.png)
 
 ---
 
@@ -83,6 +94,9 @@ ansible-playbook -i inventory/hosts.yml playbooks/configure-host.yml
 ansible-playbook -i inventory/hosts.yml playbooks/setup-wireguard.yml
 ansible-playbook -i inventory/hosts.yml playbooks/deploy-workload.yml
 ```
+### Clean Ansible Redeployment Verification
+All three playbooks (`configure-host.yml`, `setup-wireguard.yml`, `deploy-workload.yml`) completing with `failed=0`.
+![Ansible Playbook Run](docs/screenshots/Screenshot%202026-12-27%20163009.png)
 
 ### 3. Verify Observability & Alerts (Contabo VPS)
 
