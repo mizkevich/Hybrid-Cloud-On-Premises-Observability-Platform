@@ -41,8 +41,9 @@ flowchart LR
     PROM -->|"Scrape :9100 over WG"| EC2
     PROM --> AM
     GRAF --> PROM
+```
 
-    Key Design Boundaries
+Key Design Boundaries
 Control Plane (kuber-lab): Runs Terraform and Ansible locally. Generates ansible/inventory/hosts.yml dynamically from Terraform outputs (ignored by Git).
 
 Monitoring Isolation: Prometheus runs strictly inside the private Docker observability network with no host port published to the internet. Only explicitly shared Grafana dashboards are reachable externally (anonymous org access disabled).
