@@ -1,0 +1,25 @@
+groups:
+  - name: hybrid-infra-alerts
+    interval: 15s
+    rules:
+      - alert: HybridHostDown
+        expr: up{job="aws-ec2-nodes"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          environment: dev
+          provider: aws
+        annotations:
+          summary: "AWS EC2 host {{ $labels.instance }} is down"
+          description: "Prometheus cannot scrape node_exporter on {{ $labels.instance }} over WireGuard for more than 1 minute."
+
+      - alert: HybridHostHighCPU
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{job="aws-ec2-nodes",mode="idle"}[5m])) * 100) > 85
+        for: 5m
+        labels:
+          severity: warning
+          environment: dev
+          provider: aws
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: "CPU usage on {{ $labels.instance }} has exceeded 85% for 5 minutes."
