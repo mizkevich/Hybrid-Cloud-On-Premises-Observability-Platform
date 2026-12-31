@@ -1,9 +1,9 @@
 [Interface]
 Address = {{ wireguard_ip }}/32
-PrivateKey = {{ wg_private_key }}
+PrivateKey = {{ wg_client_private_key }}
 
 [Peer]
-PublicKey = {{ contabo_public_key }}
-Endpoint = {{ contabo_endpoint_ip }}:51820
+PublicKey = {{ wg_server_public_key }}
+Endpoint = {{ wg_server_endpoint }}
 AllowedIPs = 10.10.0.0/24
 PersistentKeepalive = 25

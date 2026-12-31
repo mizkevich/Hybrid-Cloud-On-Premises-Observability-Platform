@@ -11,7 +11,7 @@ crash.*.log
 id_rsa*
 wg0.conf
 ansible/inventory/hosts.yml
-ansible/playbooks/setup-wireguard.yml
+ansible/group_vars/all/vault.yml
 
 # --- Session 15 Security Hygiene ---
 !*.tfvars.example

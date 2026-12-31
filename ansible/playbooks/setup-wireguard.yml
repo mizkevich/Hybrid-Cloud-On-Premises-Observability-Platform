@@ -1,0 +1,28 @@
+---
+- name: Configure WireGuard Mesh on AWS Node
+  hosts: aws_nodes
+  become: true
+  vars_files:
+    - ../group_vars/all/vault.yml
+
+  tasks:
+    - name: Generate WireGuard configuration from template
+      ansible.builtin.template:
+        src: ../templates/wg0.conf.j2
+        dest: /etc/wireguard/wg0.conf
+        owner: root
+        group: root
+        mode: "0600"
+      notify: Restart wg-quick@wg0
+
+    - name: Ensure WireGuard interface is enabled and started
+      ansible.builtin.service:
+        name: wg-quick@wg0
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Restart wg-quick@wg0
+      ansible.builtin.service:
+        name: wg-quick@wg0
+        state: restarted
